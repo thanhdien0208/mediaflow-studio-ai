@@ -20,8 +20,9 @@ jobs:
         include:
           - os: macos-latest
             name: mac
-          - os: windows-latest
-            name: win
+          # Tạm chỉ build macOS theo yêu cầu. Bỏ ghi chú 2 dòng dưới để build lại cả Windows:
+          # - os: windows-latest
+          #   name: win
     runs-on: ${{ matrix.os }}
 
     steps:
