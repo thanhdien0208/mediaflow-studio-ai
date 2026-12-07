@@ -1,11 +1,31 @@
-import { shell, WebContentsView, type BrowserWindow } from 'electron';
+import { app, shell, WebContentsView, type BrowserWindow } from 'electron';
 import type { YouTubePage, YouTubeWatch } from '../shared/types';
 import { getYouTubeId, youtubePageUrl } from '../shared/youtube';
 
-function isYouTube(url: string): boolean {
+const YOUTUBE_HOSTS = ['www.youtube.com', 'youtube.com', 'm.youtube.com', 'consent.youtube.com'];
+// Các host đăng nhập/đồng ý của Google — cần cho phép để đăng nhập tài khoản YouTube
+// ngay trong ứng dụng (nút Sign in điều hướng sang accounts.google.com).
+const GOOGLE_AUTH_HOSTS = ['accounts.google.com', 'accounts.youtube.com', 'consent.google.com', 'gds.google.com'];
+
+function matchesHost(url: string, hosts: string[]): boolean {
   const parsed = URL.parse(url);
-  return parsed !== null && parsed.protocol === 'https:' && !parsed.port &&
-    ['www.youtube.com', 'youtube.com', 'm.youtube.com', 'consent.youtube.com'].includes(parsed.hostname);
+  return parsed !== null && parsed.protocol === 'https:' && !parsed.port && hosts.includes(parsed.hostname);
+}
+
+function isYouTube(url: string): boolean {
+  return matchesHost(url, YOUTUBE_HOSTS);
+}
+
+// Điều hướng được phép bên trong view: YouTube và các bước đăng nhập Google.
+function isAllowed(url: string): boolean {
+  return matchesHost(url, YOUTUBE_HOSTS) || matchesHost(url, GOOGLE_AUTH_HOSTS);
+}
+
+function openExternally(url: string) {
+  const parsed = URL.parse(url);
+  if (parsed?.protocol === 'https:' || parsed?.protocol === 'http:') {
+    void shell.openExternal(url).catch(() => {});
+  }
 }
 
 // Request tới các dịch vụ quảng cáo/tracking được hủy khi bật chặn quảng cáo.
@@ -160,6 +180,14 @@ export class YouTubeView {
       },
     });
     const contents = view.webContents;
+    // Dùng User-Agent Chrome tiêu chuẩn (bỏ token Electron và tên ứng dụng) để Google
+    // không chặn đăng nhập với thông báo "trình duyệt/ứng dụng này có thể không an toàn".
+    const appToken = app.getName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    contents.setUserAgent(
+      contents.getUserAgent()
+        .replace(/\sElectron\/\S+/i, '')
+        .replace(new RegExp(`\\s${appToken}\\/\\S+`, 'i'), ''),
+    );
     const contentsSession = contents.session;
     // Chỉ cho phép quyền toàn màn hình (nút phóng to của trình phát YouTube); từ chối mọi quyền khác.
     contentsSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'fullscreen'));
@@ -172,19 +200,20 @@ export class YouTubeView {
       contentsSession.removeListener('will-download', preventDownload);
     });
     contents.setWindowOpenHandler(({ url }) => {
-      if (isYouTube(url)) void contents.loadURL(url).catch(() => {});
+      // Popup đăng nhập/đồng ý của Google (và điều hướng YouTube) mở ngay trong view;
+      // mọi liên kết khác mở ở trình duyệt ngoài.
+      if (isAllowed(url)) void contents.loadURL(url).catch(() => {});
+      else openExternally(url);
       return { action: 'deny' };
     });
     contents.on('will-navigate', (event) => {
-      if (!isYouTube(event.url)) {
+      if (!isAllowed(event.url)) {
         event.preventDefault();
-        if (URL.parse(event.url)?.origin === 'https://accounts.google.com') {
-          void shell.openExternal('https://www.youtube.com/').catch(() => {});
-        }
+        openExternally(event.url);
       }
     });
     contents.on('will-redirect', (event) => {
-      if (event.isMainFrame && !isYouTube(event.url)) {
+      if (event.isMainFrame && !isAllowed(event.url)) {
         event.preventDefault();
         fail();
       }
@@ -201,7 +230,9 @@ export class YouTubeView {
         view.setVisible(true);
       }
     });
-    contents.on('dom-ready', () => { if (this.view === view) this.applyAdblock(contents); });
+    contents.on('dom-ready', () => {
+      if (this.view === view && isYouTube(contents.getURL())) this.applyAdblock(contents);
+    });
     contents.on('did-navigate', (_event, url) => {
       if (this.view === view) this.publish(url);
     });
