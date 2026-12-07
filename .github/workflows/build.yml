@@ -1,0 +1,89 @@
+name: Build desktop apps
+
+# Chạy khi:
+#  - Đẩy 1 tag dạng v* (vd: v0.2.5)  -> build cả Win + Mac rồi tạo GitHub Release
+#  - Bấm tay trong tab Actions (workflow_dispatch) -> build và lưu artifact để tải thử
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write # cần để tạo Release khi đẩy tag
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: mac
+          - os: windows-latest
+            name: win
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Enable corepack (pnpm)
+        run: corepack enable
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build renderer + main
+        run: pnpm run build
+
+      - name: Package macOS (.dmg, x64 + arm64)
+        if: matrix.name == 'mac'
+        run: pnpm exec electron-builder --mac --x64 --arm64 --config electron-builder.yml --publish never
+        env:
+          # Build không ký (chưa có chứng chỉ Apple Developer). Người dùng sẽ cần
+          # chuột phải > Open lần đầu. Xem README phần macOS.
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Package Windows (.exe)
+        if: matrix.name == 'win'
+        run: pnpm exec electron-builder --win --config electron-builder.yml --publish never
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mediaflow-${{ matrix.name }}
+          path: |
+            release/*.dmg
+            release/*.exe
+            release/*.blockmap
+            release/SHA256SUMS.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    # Chỉ tạo Release khi đẩy tag v*
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/**/*.dmg
+            artifacts/**/*.exe
+            artifacts/**/*.blockmap
+            artifacts/**/SHA256SUMS.txt
+          generate_release_notes: true

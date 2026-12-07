@@ -1,0 +1,36 @@
+appId: vn.diennt.mediaflowstudio
+productName: MediaFlow Studio AI
+copyright: "Phần mềm được phát triển bởi ĐiềnNT | 0933934123"
+asar: true
+extraResources:
+  - from: workers/dubbing/worker.py
+    to: dubbing/worker.py
+directories:
+  output: release
+  buildResources: resources
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+win:
+  target:
+    - nsis
+    - portable
+  icon: resources/icon.ico
+nsis:
+  artifactName: "MediaFlow-Studio-AI-${version}-${arch}-Setup.${ext}"
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MediaFlow Studio AI
+portable:
+  artifactName: "MediaFlow-Studio-AI-${version}-${arch}-Portable.${ext}"
+mac:
+  target:
+    - dmg
+  icon: resources/icon.png
+  category: public.app-category.video
+  artifactName: "MediaFlow-Studio-AI-${version}-${arch}.${ext}"
+dmg:
+  title: MediaFlow Studio AI

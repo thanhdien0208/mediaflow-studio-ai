@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-electron/
+release/
+.vite/
+*.log
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.DS_Store
+Thumbs.db
+__pycache__/

@@ -1,0 +1,7 @@
+1
+00:00:00,700 --> 00:00:05,000
+Hello, welcome to our studio.
+
+2
+00:00:05,800 --> 00:00:11,000
+Today we will learn how to make a short video.
