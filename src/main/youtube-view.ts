@@ -180,15 +180,29 @@ export class YouTubeView {
       },
     });
     const contents = view.webContents;
-    // Dùng User-Agent Chrome tiêu chuẩn (bỏ token Electron và tên ứng dụng) để Google
-    // không chặn đăng nhập với thông báo "trình duyệt/ứng dụng này có thể không an toàn".
+    // Giả lập trình duyệt Chrome thật để Google không chặn đăng nhập với thông báo
+    // "trình duyệt/ứng dụng này có thể không an toàn":
+    //  (1) User-Agent: bỏ token Electron và tên ứng dụng.
+    //  (2) Client Hints (Sec-CH-UA): thay thương hiệu "Electron" bằng "Google Chrome",
+    //      vì Google đọc cả header này để nhận diện app nhúng.
     const appToken = app.getName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    contents.setUserAgent(
-      contents.getUserAgent()
-        .replace(/\sElectron\/\S+/i, '')
-        .replace(new RegExp(`\\s${appToken}\\/\\S+`, 'i'), ''),
-    );
+    const userAgent = contents.getUserAgent()
+      .replace(/\sElectron\/\S+/i, '')
+      .replace(new RegExp(`\\s${appToken}\\/\\S+`, 'i'), '');
+    contents.setUserAgent(userAgent);
+    const chromeMajor = process.versions.chrome.split('.')[0];
     const contentsSession = contents.session;
+    contentsSession.webRequest.onBeforeSendHeaders((details, callback) => {
+      const headers = details.requestHeaders;
+      headers['User-Agent'] = userAgent;
+      for (const key of Object.keys(headers)) {
+        const lower = key.toLowerCase();
+        if (lower === 'sec-ch-ua' || lower === 'sec-ch-ua-full-version-list') {
+          headers[key] = headers[key].replace(/"Electron";v="[^"]*"/i, `"Google Chrome";v="${chromeMajor}"`);
+        }
+      }
+      callback({ requestHeaders: headers });
+    });
     // Chỉ cho phép quyền toàn màn hình (nút phóng to của trình phát YouTube); từ chối mọi quyền khác.
     contentsSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'fullscreen'));
     contentsSession.setPermissionCheckHandler((_contents, permission) => permission === 'fullscreen');
