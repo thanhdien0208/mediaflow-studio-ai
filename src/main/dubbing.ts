@@ -47,8 +47,16 @@ export class Dubbing {
     }
   }
 
+  // Môi trường dubbing hiện chỉ có bản provisioning cho Windows x64
+  // (requirements-win-x64.lock, setup-dubbing.ps1). Trên nền tảng khác,
+  // tính năng hiển thị "đang phát triển".
+  private get supported() {
+    return process.platform === 'win32';
+  }
+
   async snapshot(): Promise<DubSnapshot> {
-    return { ready: await this.ready(), jobs: [...this.jobs.values()].reverse() };
+    const supported = this.supported;
+    return { supported, ready: supported && await this.ready(), jobs: [...this.jobs.values()].reverse() };
   }
 
   async choose(window: BrowserWindow, kind: DubInput): Promise<DubFile | null> {
@@ -72,6 +80,7 @@ export class Dubbing {
   }
 
   async start(request: DubRequest) {
+    if (!this.supported) throw new Error('AI Dubbing đang được phát triển cho nền tảng này.');
     if (!await this.ready()) throw new Error('Cần chuẩn bị VideoDubber và mô hình local trước.');
     const subtitles = this.files.get(request.subtitlesId);
     const video = request.videoId ? this.files.get(request.videoId) : undefined;

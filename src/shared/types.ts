@@ -93,7 +93,7 @@ export interface DubJob {
   audioUrl?: string;
   videoUrl?: string;
 }
-export interface DubSnapshot { ready: boolean; jobs: DubJob[] }
+export interface DubSnapshot { ready: boolean; supported: boolean; jobs: DubJob[] }
 
 export interface LicenseStatus {
   active: boolean;

@@ -72,11 +72,16 @@ export function DubbingPage() {
       <div><h1>AI Dubbing</h1><p>Lồng tiếng Việt từ phụ đề local với VideoDubber · CPU · Xử lý trước</p></div>
     </div>
     {!snapshot ? <p role="status">Đang kiểm tra engine…</p> :
+      !snapshot.supported ?
+        <div className="management-card">
+          <strong>AI Dubbing đang được phát triển cho nền tảng này</strong>
+          <p>Tính năng lồng tiếng hiện mới hỗ trợ Windows x64. Bản cho macOS đang được hoàn thiện. Các chức năng phát, quản lý media và mở YouTube vẫn dùng bình thường.</p>
+        </div> :
       <div className="management-card">
         <strong>{snapshot.ready ? 'VideoDubber local đã được chuẩn bị' : 'Chưa cài engine hoặc dữ liệu mô hình'}</strong>
         {!snapshot.ready && <p>Chạy <code>scripts/setup-dubbing.ps1</code> trong thư mục dự án để cài engine và tải mô hình đã khóa phiên bản.</p>}
       </div>}
-    <form className="management-card" onSubmit={submit}>
+    {snapshot?.supported && <form className="management-card" onSubmit={submit}>
       <p>Chọn tệp bạn có quyền xử lý. Dùng phụ đề SRT/VTT UTF-8. Chọn thêm video MP4 để xuất bản đã ghép tiếng.</p>
       <div className="management-form">
         <button className="secondary-button" type="button" disabled={busy || active} onClick={() => pick('subtitles')}>
@@ -106,7 +111,7 @@ export function DubbingPage() {
           <FileAudio /> Bắt đầu lồng tiếng
         </button>
       </div>
-    </form>
+    </form>}
     {error && <p className="management-error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {snapshot?.jobs.map((job) => <article key={job.id} className="management-card">
