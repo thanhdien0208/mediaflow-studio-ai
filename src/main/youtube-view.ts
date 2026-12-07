@@ -3,8 +3,9 @@ import type { YouTubePage, YouTubeWatch } from '../shared/types';
 import { getYouTubeId, youtubePageUrl } from '../shared/youtube';
 
 const YOUTUBE_HOSTS = ['www.youtube.com', 'youtube.com', 'm.youtube.com', 'consent.youtube.com'];
-// Các host đăng nhập/đồng ý của Google — cần cho phép để đăng nhập tài khoản YouTube
-// ngay trong ứng dụng (nút Sign in điều hướng sang accounts.google.com).
+// Các host đăng nhập/đồng ý của Google. Google cố tình chặn đăng nhập tài khoản trong
+// mọi trình duyệt nhúng (webview/Electron), nên không cho điều hướng tới đây mà hiển thị
+// thông báo thân thiện ngay trong khung YouTube.
 const GOOGLE_AUTH_HOSTS = ['accounts.google.com', 'accounts.youtube.com', 'consent.google.com', 'gds.google.com'];
 
 function matchesHost(url: string, hosts: string[]): boolean {
@@ -16,9 +17,8 @@ function isYouTube(url: string): boolean {
   return matchesHost(url, YOUTUBE_HOSTS);
 }
 
-// Điều hướng được phép bên trong view: YouTube và các bước đăng nhập Google.
-function isAllowed(url: string): boolean {
-  return matchesHost(url, YOUTUBE_HOSTS) || matchesHost(url, GOOGLE_AUTH_HOSTS);
+function isGoogleAuth(url: string): boolean {
+  return matchesHost(url, GOOGLE_AUTH_HOSTS);
 }
 
 function openExternally(url: string) {
@@ -107,6 +107,27 @@ export class YouTubeView {
     if (this.view && !this.view.webContents.isDestroyed()) this.view.webContents.reload();
   }
 
+  // Hiện thông báo khi người dùng bấm đăng nhập: Google chặn đăng nhập trong app nhúng,
+  // nên giữ người dùng ở lại trang YouTube và giải thích ngắn gọn thay vì để Google báo lỗi.
+  private showSignInNotice(contents: Electron.WebContents) {
+    if (contents.isDestroyed()) return;
+    const message = 'Đăng nhập tài khoản Google không khả dụng trong ứng dụng do giới hạn bảo mật của Google. '
+      + 'Bạn vẫn xem YouTube không quảng cáo và dùng thư viện, playlist riêng của ứng dụng bình thường.';
+    const script = `(() => { try {
+      var id = 'mf-signin-notice';
+      var old = document.getElementById(id); if (old) old.remove();
+      var box = document.createElement('div');
+      box.id = id;
+      box.textContent = ${JSON.stringify(message)};
+      box.setAttribute('style', 'position:fixed;z-index:2147483647;left:50%;bottom:28px;transform:translateX(-50%);'
+        + 'max-width:560px;padding:14px 20px;border-radius:12px;background:rgba(20,22,28,0.96);color:#fff;'
+        + 'font:14px/1.55 Arial,Helvetica,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,0.4);text-align:center;');
+      (document.body || document.documentElement).appendChild(box);
+      setTimeout(function(){ if (box && box.parentNode) box.parentNode.removeChild(box); }, 8000);
+    } catch (e) {} })();`;
+    void contents.executeJavaScript(script, true).catch(() => {});
+  }
+
   private applyAdblock(contents: Electron.WebContents) {
     if (!this.blockAds || contents.isDestroyed()) return;
     void contents.insertCSS(AD_CSS).catch(() => {});
@@ -180,29 +201,15 @@ export class YouTubeView {
       },
     });
     const contents = view.webContents;
-    // Giả lập trình duyệt Chrome thật để Google không chặn đăng nhập với thông báo
-    // "trình duyệt/ứng dụng này có thể không an toàn":
-    //  (1) User-Agent: bỏ token Electron và tên ứng dụng.
-    //  (2) Client Hints (Sec-CH-UA): thay thương hiệu "Electron" bằng "Google Chrome",
-    //      vì Google đọc cả header này để nhận diện app nhúng.
+    // Dùng User-Agent Chrome tiêu chuẩn (bỏ token Electron và tên ứng dụng) để YouTube
+    // nhận diện như một trình duyệt thường.
     const appToken = app.getName().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const userAgent = contents.getUserAgent()
-      .replace(/\sElectron\/\S+/i, '')
-      .replace(new RegExp(`\\s${appToken}\\/\\S+`, 'i'), '');
-    contents.setUserAgent(userAgent);
-    const chromeMajor = process.versions.chrome.split('.')[0];
+    contents.setUserAgent(
+      contents.getUserAgent()
+        .replace(/\sElectron\/\S+/i, '')
+        .replace(new RegExp(`\\s${appToken}\\/\\S+`, 'i'), ''),
+    );
     const contentsSession = contents.session;
-    contentsSession.webRequest.onBeforeSendHeaders((details, callback) => {
-      const headers = details.requestHeaders;
-      headers['User-Agent'] = userAgent;
-      for (const key of Object.keys(headers)) {
-        const lower = key.toLowerCase();
-        if (lower === 'sec-ch-ua' || lower === 'sec-ch-ua-full-version-list') {
-          headers[key] = headers[key].replace(/"Electron";v="[^"]*"/i, `"Google Chrome";v="${chromeMajor}"`);
-        }
-      }
-      callback({ requestHeaders: headers });
-    });
     // Chỉ cho phép quyền toàn màn hình (nút phóng to của trình phát YouTube); từ chối mọi quyền khác.
     contentsSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'fullscreen'));
     contentsSession.setPermissionCheckHandler((_contents, permission) => permission === 'fullscreen');
@@ -214,22 +221,24 @@ export class YouTubeView {
       contentsSession.removeListener('will-download', preventDownload);
     });
     contents.setWindowOpenHandler(({ url }) => {
-      // Popup đăng nhập/đồng ý của Google (và điều hướng YouTube) mở ngay trong view;
+      // Điều hướng YouTube mở trong view; bấm đăng nhập Google hiện thông báo;
       // mọi liên kết khác mở ở trình duyệt ngoài.
-      if (isAllowed(url)) void contents.loadURL(url).catch(() => {});
+      if (isYouTube(url)) void contents.loadURL(url).catch(() => {});
+      else if (isGoogleAuth(url)) this.showSignInNotice(contents);
       else openExternally(url);
       return { action: 'deny' };
     });
     contents.on('will-navigate', (event) => {
-      if (!isAllowed(event.url)) {
-        event.preventDefault();
-        openExternally(event.url);
-      }
+      if (isYouTube(event.url)) return;
+      event.preventDefault();
+      if (isGoogleAuth(event.url)) this.showSignInNotice(contents);
+      else openExternally(event.url);
     });
     contents.on('will-redirect', (event) => {
-      if (event.isMainFrame && !isAllowed(event.url)) {
+      if (event.isMainFrame && !isYouTube(event.url)) {
         event.preventDefault();
-        fail();
+        if (isGoogleAuth(event.url)) this.showSignInNotice(contents);
+        else fail();
       }
     });
     const fail = () => {
